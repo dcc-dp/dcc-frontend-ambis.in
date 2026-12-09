@@ -3,9 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button, Callout, Field, Textarea } from '@/components/ui';
 import VisualCanvas from './VisualCanvas';
+import BookSources from './BookSources';
 import { API_BASE_URL } from '@/app/hooks/useCanvasSession';
 import { visualSpecFixtures } from '@/lib/fixtures/visualSpecFixtures';
 import { normalizeVisualSpec, type VisualSpec } from '@/lib/visualSpec';
+import { parseBookSources, type BookSource } from '@/lib/bookSources';
 
 const SUGGESTIONS = [
   'Kenapa 1/2 + 1/3 bukan 2/5?',
@@ -21,6 +23,7 @@ export default function FreeAsk({ offline = false }: FreeAskProps) {
   const [question, setQuestion] = useState('');
   const [visual, setVisual] = useState<VisualSpec | null>(null);
   const [degraded, setDegraded] = useState(false);
+  const [sources, setSources] = useState<BookSource[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -38,11 +41,13 @@ export default function FreeAsk({ offline = false }: FreeAskProps) {
     setError(null);
     setDegraded(false);
     setVisual(null);
+    setSources([]);
 
     try {
       if (offline) {
         await new Promise((resolve) => setTimeout(resolve, 700));
         setVisual(visualSpecFixtures.explanation);
+        setSources([{ label: 'Buku Matematika Kelas VII, Bab 1', bagian: '1.4', halaman: [38, 39] }]);
         return;
       }
       const response = await fetch(`${API_BASE_URL}/api/v1/ask/visual`, {
@@ -52,11 +57,16 @@ export default function FreeAsk({ offline = false }: FreeAskProps) {
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body = (await response.json()) as { visual: unknown; degraded?: boolean };
+      const body = (await response.json()) as {
+        visual: unknown;
+        degraded?: boolean;
+        sources?: unknown;
+      };
       const spec = normalizeVisualSpec(body.visual);
       if (!spec) throw new Error('Bentuk jawaban dari server tidak dikenali');
       setVisual(spec);
       setDegraded(body.degraded === true);
+      setSources(body.degraded === true ? [] : parseBookSources(body.sources));
     } catch (err: unknown) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setError('Pertanyaanmu belum terkirim. Coba lagi, ya.');
@@ -120,6 +130,8 @@ export default function FreeAsk({ offline = false }: FreeAskProps) {
       )}
 
       {visual && <VisualCanvas spec={visual} />}
+
+      {visual && !degraded && <BookSources sources={sources} />}
     </div>
   );
 }
